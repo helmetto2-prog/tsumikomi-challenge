@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>積み込みチャレンジ v07</title>
+<title>積み込みチャレンジ v08</title>
 <style>
   html,body{margin:0;padding:0;height:100%;background:#2a3a2a;overflow:hidden;}
   /* ==== 全CSSは .lg- 接頭辞でスコープ（造園立志伝組込用） ==== */
@@ -106,6 +106,14 @@
   .lg-credit{font-size:10px;opacity:.7;margin-top:10px;}
 
   /* ---- ポップ ---- */
+  .lg-timegain{font-size:1.3em;font-weight:900;color:#7dffb0;text-shadow:0 0 10px #0a6,0 3px 4px rgba(0,0,0,.6);white-space:nowrap;line-height:1.15;}
+  .lg-gain{animation:lgGain .5s ease-out;}
+  @keyframes lgGain{0%{filter:brightness(2.2);}100%{filter:none;}}
+  .lg-ov.lg-res{overflow-y:auto;overflow-x:hidden;touch-action:pan-y;}
+  @media (max-height:520px){ .lg-ov.lg-res{justify-content:flex-start;padding:8px 12px 14px;} .lg-ov.lg-res .lg-rank{font-size:44px;line-height:1.05;margin:0;} .lg-ov.lg-res .lg-tip{display:none;} .lg-ov.lg-res .lg-btn,.lg-ov.lg-res .lg-btn2{display:inline-block;margin:4px 4px 0;padding-top:7px;padding-bottom:7px;} .lg-ov.lg-res .lg-rtable{line-height:1.5;} }
+  .lg-lasted{font-size:clamp(14px,4vw,18px);color:#fff;margin:2px 0 4px;}
+  .lg-oldhs{font-size:12px;color:#cfd6e6;opacity:.85;margin-top:2px;}
+  @media (prefers-reduced-motion: reduce){ .lg-gain{animation:none;} }
   .lg-pop{position:absolute;font-weight:bold;color:#fff;text-shadow:0 0 6px #fa0,0 2px 3px rgba(0,0,0,.5);
     z-index:160;pointer-events:none;animation:lgPopUp .8s forwards;font-size:20px;}
   @keyframes lgPopUp{0%{opacity:0;transform:scale(.5);}25%{opacity:1;transform:scale(1.2);}50%{transform:scale(1);}
@@ -184,6 +192,8 @@
   .lg-ttbtn{margin-top:10px;font-family:inherit;font-size:clamp(15px,4.2vw,18px);font-weight:900;color:#eaffd0;padding:9px 26px;min-height:44px;
     border-radius:999px;border:2px solid rgba(190,230,140,.8);background:rgba(18,40,20,.88);cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.4);}
   .lg-ttbtn:active{transform:translateY(2px);box-shadow:none;}
+  .lg-ttrule{color:#7dffb0;white-space:nowrap;}
+  .lg-ttpill.lg-ttold{opacity:.75;font-weight:600;}
   .lg-ttpills{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px;}
   .lg-ttpill{font-size:clamp(11px,3.2vw,13px);font-weight:bold;color:#ffe27a;background:rgba(8,16,10,.72);
     border:1px solid rgba(255,226,122,.55);border-radius:999px;padding:4px 12px;white-space:nowrap;}
@@ -271,7 +281,7 @@ var ORDERS = [
   {key:'bassai',   name:'伐採',   say:'伐採だ、頼んだぞ！',
     need:['chainsaw','kogubako','nenryo','oil'], bonus:['houki','wire']},
   {key:'bakkon',   name:'伐根',   say:'伐根を頼む！',
-    need:['bar','scoop'], bonus:['yumbo','nenryo','chainsaw','joren']},
+    need:['bar','scoop'], bonus:['yumbo','nenryo','chainsaw','joren','blower']},
   {key:'hanaue',   name:'花植え', say:'花植えを頼む！',
     need:['kote','nejirigama','houki'], bonus:['jouro','baketsu']}
 ];
@@ -295,7 +305,13 @@ var TIPS = [
   '道具の定位置を決めておくと、暗くても手が覚えている。'
 ];
 var PRAISE = [[6,'神速！'],[9,'はやい！'],[13,'いいぞ！']]; // 秒数しきい値, 文言
-var GAME_SEC = 30, STUN_MS = 1000;
+var GAME_SEC = 39, STUN_MS = 1000;          // v08：始めの 時間＝棒が いっぱい＝回復の 上限（30秒 → 3割 ゆとりで 39秒）
+// v08：注文を 1件 出動させると 時間が 回復。数字は ここ 1か所
+//   回復（秒）＝（a ＋ b×必須の 道具の数）× 段（lv）× しぼり f。f は 1件ごとに k ずつ へって fmin で 止まる（だんだん 厳しく。fmin の 回復は 人の 手より 少ないので、いつか 必ず 終わる）
+//   lastN＝この 件数を こえたら 回復は +1秒だけ／perfect＝パーフェクトの おまけ（秒）／speedDiv＝早く 終えた 加点の ゆるさ（30−秒×4÷speedDiv。v07 は 1）／rank＝ランクの 点（倍率を 除いた 点）
+var TIMECFG = { a:1.5, b:3.3, k:{1:0.075,2:0.075,3:0.11}, lv:{1:1.0,2:1.1,3:0.8}, fmin:0.12, lastN:30, perfect:2, speedDiv:1.3, rank:{S:3000,A:1800,B:1000} };
+function recoverSec(level, n, cnt){ if(n>TIMECFG.lastN) return 1;          // 31件目からは +1秒だけ（どんなに 手が 速くても 終わる 歯止め）
+  var f=Math.max(TIMECFG.fmin, 1-TIMECFG.k[level]*(n-1)); return Math.max(1, Math.round((TIMECFG.a+TIMECFG.b*cnt)*f*TIMECFG.lv[level])); }
 
 // ---- SFX（WebAudio・マスターゲイン0.20統一基準） ----
 var SFX = {
@@ -328,6 +344,7 @@ var SFX = {
   engine:function(){ this.noise(.5,.5,120,900); this.tone(90,.4,'sawtooth',.4,120); },
   count:function(hi){ this.tone(hi?880:440,hi?.4:.15,'square',.5); },
   tick:function(){ this.tone(1000,.05,'square',.3); },
+  gain:function(){ var s=this; [[1320,280],[1760,370]].forEach(function(a){ setTimeout(function(){ s.tone(a[0],.13,'triangle',.45); },a[1]); }); },          // v08：時間が 回復した 音
   record:function(){ var s=this; [523,659,784,1047,1319].forEach(function(f,i){
     setTimeout(function(){ s.tone(f,.18,'square',.45); },i*90); }); },
   whoosh:function(){ this.noise(.16,.45,500,1600); }
@@ -624,7 +641,7 @@ var LoadingGame = {
     var tk=el('img','lg-tttruck',st); tk.alt=''; tk.draggable=false;
     tk.src = IMG_B64.truck ? 'data:image/png;base64,'+IMG_B64.truck
                            : 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(TRUCK_SVG);
-    el('div','lg-ttlead',inn).textContent='親方の注文どおりに道具を軽トラへ積み込め！ 30秒勝負';
+    el('div','lg-ttlead',inn).innerHTML='注文どおりに積み込め！ <span class="lg-ttrule">出動で時間が回復</span>';          // v08
     el('div','lg-ttpts',inn).innerHTML='ドラッグでもサッと投げてもOK。そろったらEnterか軽トラをタップで発射！<br>'
       +'ノーミス3件連続でフィーバー（得点2倍）！';
     // あそびかたの面（元の説明の文と対応表をそのまま移した。ボタン／H キーで開く）
@@ -632,7 +649,8 @@ var LoadingGame = {
     var hp=this.helpEl=el('div','lg-tthelp',this.root);
     var hin=el('div','lg-tthelpin',hp);
     el('h2','',hin).textContent='あそびかた';
-    el('div','lg-sub',hin).innerHTML='親方の注文どおりに道具を軽トラへ積み込め！ 30秒勝負<br>'
+    el('div','lg-sub',hin).innerHTML='親方の注文どおりに道具を軽トラへ積み込め！<br>'
+      +'<b>はじめは'+GAME_SEC+'秒。1件出動させるたびに時間が回復！</b>（だんだん少なくなる・パーフェクトは+'+TIMECFG.perfect+'秒）<br>'
       +'ドラッグでもサッと投げてもOK。<b>そろったらEnterか軽トラをタップで発射！</b><br>'
       +'ノーミス3件連続でフィーバー（得点2倍）！';
     // 対応表（最低ライン＋関係する道具）
@@ -664,10 +682,12 @@ var LoadingGame = {
     // ハイスコア（難易度別）＝小さな丸い札
     var hsParts=[];
     LEVELS.forEach(function(lv,i){ var h=Store.get(i+1); if(h>0) hsParts.push(lv.name+' '+h); });
+    var oldParts=[]; LEVELS.forEach(function(lv,i){ var h=Store.getOld(i+1); if(h>0) oldParts.push(lv.name+' '+h); });
     if(hsParts.length){
       var pills=el('div','lg-ttpills',inn);
       hsParts.forEach(function(s){ el('span','lg-ttpill',pills).textContent='ハイスコア '+s; });
     }
+    if(oldParts.length){ var pl2=inn.querySelector('.lg-ttpills')||el('div','lg-ttpills',inn); el('span','lg-ttpill lg-ttold',pl2).textContent='30秒の記録 '+oldParts.join('／'); }          // v08：前の 決まりの 記録も 見える
     el('div','lg-credit',inn).textContent='歓声ボイス: VOICEVOX（ずんだもん・四国めたん）';
   },
 
@@ -716,7 +736,7 @@ var LoadingGame = {
       orderStart:0, stunUntil:0, lastOrderKey:'', hurryTicked:0,
       orderStreak:0, fever:false,
       level:this.level, mult:LEVELS[this.level-1].mult,
-      ready:false, bonusLoaded:[], bonusCount:0, perfects:0
+      ready:false, bonusLoaded:[], bonusCount:0, perfects:0, played:0, hold:false, gained:0
     };
     this.updateHUD();
     this.newOrder(true);
@@ -741,7 +761,7 @@ var LoadingGame = {
       var cand=ORDERS.filter(function(x){ return x.key!==S.lastOrderKey; });
       o=cand[randi(cand.length)];
     }
-    S.lastOrderKey=o.key; S.order=o; S.loaded=[]; S.bonusLoaded=[]; S.ready=false;
+    S.lastOrderKey=o.key; S.order=o; S.loaded=[]; S.bonusLoaded=[]; S.ready=false; S.hold=false;          // v08：次の 注文が 出たら 時計が また 動く
     S.orderStart=performance.now();
     var d=this.dom;
     d.fireBtn.style.display='none';
@@ -775,11 +795,17 @@ var LoadingGame = {
     var sec=(performance.now()-S.orderStart)/1000;
     S.orders++; S.orderTimes.push(sec);
     // 完了ボーナス＋スピードボーナス（フィーバー中は2倍）
-    var speedBonus=Math.max(0,Math.round(30-sec*4));
+    var speedBonus=Math.max(0,Math.round(30-sec*4/TIMECFG.speedDiv));          // v08：3割 ゆるめた
     var gain=Math.round((20+speedBonus)*S.mult);
     if(S.fever) gain*=2;
     S.score+=gain;
     SFX.fanfare(); SFX.engine();
+    // v08：時間の 回復（出動させてから 次の 注文が 出るまでは 時計を 止める）
+    var isPerfect=S.order.bonus.length>0 && S.bonusLoaded.length===S.order.bonus.length;
+    var rec=recoverSec(S.level, S.orders, S.order.need.length)+(isPerfect?TIMECFG.perfect:0);
+    var before=S.t; S.t=Math.min(GAME_SEC*1000, S.t+rec*1000); S.gained+=S.t-before; S.hold=true; S.hurryTicked=0;
+    if(S.t>5000) d.timerBar.classList.remove('lg-hurry');
+    this.timePop();
     // 花火＋歓声（左右交互）
     var tp=this.fxPos(d.truckBox);
     FW.blossom(tp.x,tp.y-50,S.fever?3:2);
@@ -803,6 +829,7 @@ var LoadingGame = {
     // タイム表示＋褒め
     var praise=''; for(var i=0;i<PRAISE.length;i++){ if(sec<=PRAISE[i][0]){ praise=PRAISE[i][1]; break; } }
     d.doneTime.textContent=sec.toFixed(1)+'秒！ '+praise;
+    var tg=el('div','lg-timegain',d.doneTime); tg.textContent='⏱ +'+rec+'秒';          // v08
     d.doneTime.classList.remove('lg-show'); void d.doneTime.offsetWidth; d.doneTime.classList.add('lg-show');
     // 軽トラ発進→次の注文
     d.truckBox.classList.add('lg-depart');
@@ -969,6 +996,13 @@ var LoadingGame = {
     this.dom.counter.textContent='積み込み '+S.loaded.length+' / '+S.order.need.length+(S.ready?'　🚚発射OK！':'');
   },
 
+  // v08：時間が 回復した 合図（棒が 光る＋音）。「+8秒」の 字は 出動タイムの 下の 行に 出す
+  timePop:function(){
+    var d=this.dom;
+    d.timerBar.classList.remove('lg-gain'); void d.timerBar.offsetWidth; d.timerBar.classList.add('lg-gain');
+    try{ SFX.gain(); }catch(e){}
+  },
+
   popText:function(txt){
     var p=el('div','lg-pop',this.root);
     p.textContent=txt;
@@ -1015,7 +1049,7 @@ var LoadingGame = {
     if(this.state!=='play') return;
     var S=this.S;
     this.updateThrows(dt);
-    S.t-=dt;
+    if(!S.hold){ S.t-=dt; S.played+=dt; }          // v08：出動の 間は 止める
     // 残り5秒の焦らし
     var secLeft=Math.ceil(S.t/1000);
     if(S.t<=5000){
@@ -1045,10 +1079,10 @@ var LoadingGame = {
     var S=this.S;
     var avg=S.orderTimes.length? (S.orderTimes.reduce(function(a,b){return a+b;},0)/S.orderTimes.length):0;
     var rankBase=Math.round(S.score/S.mult); // 難易度倍率を除いた実力換算でランク判定
-    var rank = rankBase>=350?'S' : rankBase>=250?'A' : rankBase>=150?'B' : 'C';
+    var rank = rankBase>=TIMECFG.rank.S?'S' : rankBase>=TIMECFG.rank.A?'A' : rankBase>=TIMECFG.rank.B?'B' : 'C';          // v08：時間が のびた分、点の めやすも 上げた
     var comment = {S:'おまえに任せた！',A:'いい腕だ、頼りにしてるぞ',B:'まずまずだな。次はもっと速く！',C:'段取り八分！定位置を覚えな'}[rank];
     var color = {S:'#ffec6e',A:'#8fd3ff',B:'#9fe69f',C:'#ccc'}[rank];
-    var hs=Store.get(S.level), isRec=S.score>hs;
+    var hs=Store.get(S.level), isRec=S.score>hs, oldHs=Store.getOld(S.level);
     if(isRec){ Store.set(S.level,S.score); }
     this.playJingle();
     if(isRec) setTimeout(function(){ SFX.record(); },700);
@@ -1065,8 +1099,9 @@ var LoadingGame = {
       if(rank==='S') setTimeout(function(){ if(self3.state==='over'){ FW.shape(fw/2,fh*0.3,'star',1.6,'#ffd24a'); VO.say('bravo'); } },1600);
     }
 
-    var ov=this.ov=el('div','lg-ov',this.root);
-    el('div','lg-sub',ov).textContent='━ '+LEVELS[S.level-1].name+' 30秒 終了！ ━';
+    var ov=this.ov=el('div','lg-ov lg-res',this.root);          // v08：終わりの 画面は 低い 画面で 縦に 動かせる
+    el('div','lg-sub',ov).textContent='━ '+LEVELS[S.level-1].name+' 終了！ ━';
+    el('div','lg-lasted',ov).innerHTML='つづいた時間 <b>'+(S.played/1000).toFixed(1)+'秒</b>・出動 <b>'+S.orders+'件</b>';
     var rk=el('div','lg-rank',ov); rk.textContent=rank; rk.style.color=color;
     el('div','lg-sub',ov).textContent='親方「'+comment+'」';
     var tb=el('div','lg-rtable',ov);
@@ -1078,6 +1113,7 @@ var LoadingGame = {
     var hsd=el('div','lg-hs',ov);
     if(isRec){ hsd.innerHTML='<span class="lg-newrec">★ハイスコア更新！★</span>'; }
     else if(hs>0){ hsd.textContent='ハイスコア '+hs; }
+    if(oldHs>0){ el('div','lg-oldhs',ov).textContent='前の記録（30秒の決まり） '+oldHs; }
     el('div','lg-tip',ov).textContent='【今日の段取り豆知識】'+TIPS[Math.floor(Math.random()*TIPS.length)];
     var self2=this;
     var btn=el('button','lg-btn',ov); btn.textContent='もう一回！';
@@ -1130,7 +1166,7 @@ var LoadingGame = {
 var RANK={
   API:'https://script.google.com/macros/s/AKfycbz3yJMoui8-HX0iec4dLgW-Wk2nwBxa8t86CmGiuU9-PqqjG8PVb6emUodSweBZfID0Mw/exec',
   PAGE:'https://helmetto2-prog.github.io/ranking-hiroba/',
-  GAME:'積み込みチャレンジ',
+  GAME:'積み込みチャレンジ（回復あり）',          // v08：30秒の 決まり（'積み込みチャレンジ'）の 点と まざらないよう 分けた。もどす時は この 1行
   name:function(){
     var n=''; try{ n=localStorage.getItem('zunda_rank_name')||''; }catch(e){}
     if(!n){
@@ -1156,13 +1192,16 @@ var RANK={
 };
 
 var Store={
-  KEY:'tsumikomi_challenge_hs',
-  get:function(lv){ try{ return parseInt(localStorage.getItem(this.KEY+'_lv'+lv)||'0',10)||0; }catch(e){ return 0; } },
-  set:function(lv,v){ try{ localStorage.setItem(this.KEY+'_lv'+lv,String(v)); }catch(e){} }
+  KEY:'tsumikomi_challenge_hs',          // v07 まで（30秒の 決まり）の 記録。v08 は 読むだけで 書かない
+  KEY2:'tsumikomi_challenge_v08_hs',     // v08（時間が 回復する 決まり）の 記録
+  getOld:function(lv){ try{ return parseInt(localStorage.getItem(this.KEY+'_lv'+lv)||'0',10)||0; }catch(e){ return 0; } },
+  get:function(lv){ try{ return parseInt(localStorage.getItem(this.KEY2+'_lv'+lv)||'0',10)||0; }catch(e){ return 0; } },
+  set:function(lv,v){ try{ localStorage.setItem(this.KEY2+'_lv'+lv,String(v)); }catch(e){} }
 };
 
 // ---- 公開＆単体起動 ----
 window.LoadingGame=LoadingGame;
+window.__LG={TIMECFG:TIMECFG,recoverSec:recoverSec,RANK:RANK,SFX:SFX,Store:Store,ORDERS:ORDERS};          // v08：確かめ用の 出口（遊びには 使わない）
 if(!window.__LG_EMBED){
   window.addEventListener('DOMContentLoaded',function(){ LoadingGame.init(document.body,{}); });
 }
